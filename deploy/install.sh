@@ -8,6 +8,7 @@ getent passwd maxxie_web >/dev/null || useradd --system --shell /usr/sbin/nologi
 install -d /opt/maxxie-films-web /var/www/maxxie-films-acme
 install -m 644 app.py /opt/maxxie-films-web/app.py
 install -m 644 favicon.ico /opt/maxxie-films-web/favicon.ico
+install -m 644 sitemap.xml robots.txt /opt/maxxie-films-web/
 install -m 644 deploy/sync-posters.sh /opt/maxxie-films-web/
 install -m 644 deploy/maxxie-films-posters.{service,timer} /etc/systemd/system/
 install -m 644 deploy/maxxie-films-web.service /etc/systemd/system/
