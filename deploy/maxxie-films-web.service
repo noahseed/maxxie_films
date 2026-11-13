@@ -1,0 +1,17 @@
+[Unit]
+Description=Catalogue web Maxxie Films
+After=postgresql.service
+
+[Service]
+User=maxxie_web
+EnvironmentFile=/etc/maxxie-films-bot.env
+EnvironmentFile=/etc/maxxie-films-web.env
+ExecStart=/usr/bin/python3 /opt/maxxie-films-web/app.py
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

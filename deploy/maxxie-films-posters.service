@@ -1,0 +1,6 @@
+[Service]
+Type=oneshot
+CacheDirectory=maxxie-films-web
+ExecStart=/bin/bash /opt/maxxie-films-web/sync-posters.sh
+ProtectSystem=strict
+ProtectHome=yes
