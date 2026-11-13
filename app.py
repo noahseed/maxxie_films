@@ -62,6 +62,16 @@ def catalogue(query, page):
         """, (normalized, normalized, (page - 1) * 24)).fetchall()
 
 
+PAGE_BACKGROUND = """<style>
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: url('/space-background.webp') center / cover no-repeat;
+}
+</style>"""
+
 FOOTER = """<footer style="text-align:center;padding:1.5rem 1rem">
 <a href="https://www.rondeau-cameira.fr" target="_blank" rel="noopener noreferrer" style="color:#ffbe83">
 © <span id="copyright-year"></span> Sébastien Rondeau Cameira</a>
@@ -97,8 +107,9 @@ def render(query, page, rows):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Maxxie Films — Catalogue</title>
 <link rel="icon" href="/favicon.ico">
+{PAGE_BACKGROUND}
 <style>
-*{{box-sizing:border-box}}body{{margin:0;background:#15151b;color:#f8f4ed;font:1rem system-ui}}
+*{{box-sizing:border-box}}body{{isolation:isolate;margin:0;background:#15151b;color:#f8f4ed;font:1rem system-ui}}
 main{{max-width:56rem;margin:auto;padding:4rem 1.25rem}}h1{{font-size:clamp(3rem,10vw,6rem);margin:0;line-height:1}}
 small,a{{color:#ffbe83}}p,label{{color:#dad3cb}}form{{margin:2rem 0}}label{{display:block;margin-bottom:.5rem}}
 input,button{{font:inherit;padding:.75rem;border-radius:.5rem;border:1px solid #65606a}}
@@ -148,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, f"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Maxxie Films</title>
 <link rel="icon" href="/favicon.ico">
-<style>body{{background:#15151b;color:#f8f4ed;font:1rem system-ui;margin:0}}main{{max-width:36rem;margin:12vh auto;padding:1.5rem}}h1{{font-size:3rem}}</style>
+{PAGE_BACKGROUND}
+<style>body{{isolation:isolate;background:#15151b;color:#f8f4ed;font:1rem system-ui;margin:0}}main{{max-width:36rem;margin:12vh auto;padding:1.5rem}}h1{{font-size:3rem}}</style>
 <main><h1>Maxxie Films</h1><p>Connectez-vous avec Telegram pour ouvrir le catalogue réservé aux membres du canal.</p>
 <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="maxxie_films_bot"
 data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
