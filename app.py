@@ -96,6 +96,7 @@ def render(query, page, rows):
     return f"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Maxxie Films — Catalogue</title>
+<link rel="icon" href="/favicon.ico">
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#15151b;color:#f8f4ed;font:1rem system-ui}}
 main{{max-width:56rem;margin:auto;padding:4rem 1.25rem}}h1{{font-size:clamp(3rem,10vw,6rem);margin:0;line-height:1}}
@@ -144,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
         state = secrets.token_urlsafe(32)
         self.reply(200, f"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Maxxie Films</title>
+<link rel="icon" href="/favicon.ico">
 <style>body{{background:#15151b;color:#f8f4ed;font:1rem system-ui;margin:0}}main{{max-width:36rem;margin:12vh auto;padding:1.5rem}}h1{{font-size:3rem}}</style>
 <main><h1>Maxxie Films</h1><p>Connectez-vous avec Telegram pour ouvrir le catalogue réservé aux membres du canal.</p>
 <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="maxxie_films_bot"
@@ -166,7 +168,12 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
                    f'__Host-tg_session={payload}.{signature(payload)}; Max-Age=900'), location='/')
 
     def do_POST(self):
-        if self.path == '/logout' and self.headers.get('Origin') == HOST:
+        origin = self.headers.get('Origin')
+        # Referrer-Policy can suppress the Origin of a form POST.
+        same_origin = origin == HOST or (
+            origin in (None, 'null') and self.headers.get('Sec-Fetch-Site') == 'same-origin'
+        )
+        if self.path == '/logout' and same_origin:
             self.reply(303, cookies=('__Host-tg_session=; Max-Age=0',), location='/')
         else:
             self.reply(403)
