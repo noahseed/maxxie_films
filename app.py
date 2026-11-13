@@ -122,11 +122,13 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid writing private searches to the service log.
         pass
 
-    def reply(self, status, body='', cookies=(), location=None):
+    def reply(self, status, body='', cookies=(), location=None, indexable=False):
         body = body.encode()
         self.send_response(status)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
+        if indexable:
+            self.send_header('X-Maxxie-Indexable', 'yes')
         for cookie in cookies:
             self.send_header('Set-Cookie', cookie + COOKIE_FLAGS)
         if location:
@@ -150,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
 <main><h1>Maxxie Films</h1><p>Connectez-vous avec Telegram pour ouvrir le catalogue réservé aux membres du canal.</p>
 <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="maxxie_films_bot"
 data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
-</main>{FOOTER}</html>""", (f'__Host-tg_state={state}; Max-Age=300',))
+</main>{FOOTER}</html>""", (f'__Host-tg_state={state}; Max-Age=300',), indexable=self.path == '/')
 
     def callback(self, query):
         try:
