@@ -4,6 +4,9 @@ cd "$(dirname "$0")/.."
 host=maxxiefilms.rondeau-cameira.fr
 site=/etc/nginx/sites-available/maxxie_films
 enabled=/etc/nginx/sites-enabled/maxxie_films
+if ! command -v /usr/bin/gunicorn >/dev/null; then
+    apt-get install -y gunicorn
+fi
 getent passwd maxxie_web >/dev/null || useradd --system --shell /usr/sbin/nologin maxxie_web
 install -d /opt/maxxie-films-web /var/www/maxxie-films-acme
 install -m 644 app.py /opt/maxxie-films-web/app.py
