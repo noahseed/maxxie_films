@@ -13,8 +13,8 @@ from http.cookies import SimpleCookie, CookieError
 from urllib.request import urlopen
 import logging
 import unicodedata
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlencode, urlsplit
+from http import HTTPStatus
+from urllib.parse import parse_qs, urlencode
 
 import psycopg
 
@@ -128,35 +128,35 @@ li img,.missing{{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fi
 <button>Rechercher</button></form>{results}<nav aria-label="Pagination">{nav}</nav></main>{FOOTER}</html>"""
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_request(self, code='-', size='-'):
-        # Avoid writing private searches to the service log.
-        pass
+class Request:
+    def __init__(self, environ, start_response):
+        self.environ = environ
+        self.start_response = start_response
+        self.path = environ['PATH_INFO']
+        self.query = environ['QUERY_STRING']
 
     def reply(self, status, body='', cookies=(), location=None, indexable=False):
-        body = body.encode()
-        self.send_response(status)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
+        body = body.encode('utf-8')
+        headers = [('Content-Type', 'text/html; charset=utf-8'),
+                   ('Content-Length', str(len(body)))]
         if indexable:
-            self.send_header('X-Maxxie-Indexable', 'yes')
-        for cookie in cookies:
-            self.send_header('Set-Cookie', cookie + COOKIE_FLAGS)
+            headers.append(('X-Maxxie-Indexable', 'yes'))
+        headers.extend(('Set-Cookie', cookie + COOKIE_FLAGS) for cookie in cookies)
         if location:
-            self.send_header('Location', location)
-        self.end_headers()
-        self.wfile.write(body)
+            headers.append(('Location', location))
+        self.start_response(f'{status} {HTTPStatus(status).phrase}', headers)
+        return [body]
 
     def cookie(self, name):
         try:
-            item = SimpleCookie(self.headers.get('Cookie', '')).get(name)
+            item = SimpleCookie(self.environ.get('HTTP_COOKIE', '')).get(name)
             return item.value if item else ''
         except CookieError:
             return ''
 
     def login_page(self):
         state = secrets.token_urlsafe(32)
-        self.reply(200, f"""<!doctype html><html lang="fr"><meta charset="utf-8">
+        return self.reply(200, f"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Maxxie Films</title>
 <link rel="icon" href="/favicon.ico">
 {PAGE_BACKGROUND}
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
 <main><h1>Maxxie Films</h1><p>Connectez-vous avec Telegram pour ouvrir le catalogue réservé aux membres du canal.</p>
 <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="maxxie_films_bot"
 data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
-</main>{FOOTER}</html>""", (f'__Host-tg_state={state}; Max-Age=300',), indexable=self.path == '/')
+</main>{FOOTER}</html>""", (f'__Host-tg_state={state}; Max-Age=300',), indexable=self.path == '/' and not self.query)
 
     def callback(self, query):
         try:
@@ -175,31 +175,27 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
                 raise ValueError
             user = telegram_identity(args, time.time())
         except (KeyError, ValueError):
-            self.reply(403, 'Connexion invalide ou expirée. <a href="/">Réessayer</a>')
-            return
+            return self.reply(403, 'Connexion invalide ou expirée. <a href="/">Réessayer</a>')
         payload = f'{user}.{int(time.time()) + 900}'
-        self.reply(303, cookies=('__Host-tg_state=; Max-Age=0',
+        return self.reply(303, cookies=('__Host-tg_state=; Max-Age=0',
                    f'__Host-tg_session={payload}.{signature(payload)}; Max-Age=900'), location='/')
 
     def do_POST(self):
-        origin = self.headers.get('Origin')
+        origin = self.environ.get('HTTP_ORIGIN')
         # Referrer-Policy can suppress the Origin of a form POST.
         same_origin = origin == HOST or (
-            origin in (None, 'null') and self.headers.get('Sec-Fetch-Site') == 'same-origin'
+            origin in (None, 'null') and self.environ.get('HTTP_SEC_FETCH_SITE') == 'same-origin'
         )
-        if self.path == '/logout' and same_origin:
-            self.reply(303, cookies=('__Host-tg_session=; Max-Age=0',), location='/')
+        if self.path == '/logout' and not self.query and same_origin:
+            return self.reply(303, cookies=('__Host-tg_session=; Max-Age=0',), location='/')
         else:
-            self.reply(403)
+            return self.reply(403)
 
     def do_GET(self):
-        path = urlsplit(self.path)
-        if path.path == '/auth/telegram':
-            self.callback(path.query)
-            return
-        if path.path != '/':
-            self.send_error(404)
-            return
+        if self.path == '/auth/telegram':
+            return self.callback(self.query)
+        if self.path != '/':
+            return self.reply(404)
         try:
             user, expiry, mac = self.cookie('__Host-tg_session').split('.')
             if not mac.isascii() or not hmac.compare_digest(signature(f'{user}.{expiry}'), mac):
@@ -208,38 +204,35 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
                 raise ValueError
             user = int(user)
         except ValueError:
-            self.login_page()
-            return
+            return self.login_page()
         try:
             allowed = member(user)
         except (OSError, ValueError, KeyError):
-            self.reply(503, 'Vérification Telegram temporairement indisponible.')
-            return
+            return self.reply(503, 'Vérification Telegram temporairement indisponible.')
         if not allowed:
-            self.reply(403, 'Ce catalogue est réservé aux membres du canal. '
+            return self.reply(403, 'Ce catalogue est réservé aux membres du canal. '
                        '<a href="https://t.me/maxxie_films_bot">Ouvrir le bot</a>.')
-            return
         try:
-            args = parse_qs(path.query, max_num_fields=8)
+            args = parse_qs(self.query, max_num_fields=8)
             query = args.get('q', [''])[0].strip()[:120]
             page = int(args.get('page', ['1'])[0])
             if not 1 <= page <= 1000:
                 raise ValueError
         except ValueError:
-            self.send_error(400)
-            return
+            return self.reply(400)
         try:
-            body = render(query, page, catalogue(query, page)).encode()
+            body = render(query, page, catalogue(query, page))
         except psycopg.Error:
             logging.error('Catalogue PostgreSQL indisponible')
-            self.send_error(503, 'Catalogue temporairement indisponible')
-            return
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+            return self.reply(503, 'Catalogue temporairement indisponible')
+        return self.reply(200, body)
 
 
-if __name__ == '__main__':
-    HTTPServer(('127.0.0.1', 8096), Handler).serve_forever()
+def application(environ, start_response):
+    request = Request(environ, start_response)
+    method = environ['REQUEST_METHOD']
+    if method == 'GET':
+        return request.do_GET()
+    if method == 'POST':
+        return request.do_POST()
+    return request.reply(501)
