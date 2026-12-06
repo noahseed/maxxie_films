@@ -41,6 +41,27 @@ class CatalogueWebTest(unittest.TestCase):
         body = b''.join(app.application(environ, start_response))
         return result['status'], result['headers'], body
 
+    def test_both_pages_include_a_visible_year_and_external_script(self):
+        with patch('app.member', return_value=True), patch('app.catalogue', return_value=ROWS):
+            pages = [self.request('/'), self.request('/', self.session)]
+        for status, _, body in pages:
+            self.assertEqual(status, 200)
+            self.assertIn(b'<span data-copyright-year>2026</span>', body)
+            self.assertEqual(body.count(b'<script src="/copyright.js" defer></script>'), 1)
+            self.assertNotIn(b'new Date().getFullYear()', body)
+            self.assertNotIn(b"getElementById('copyright-year')", body)
+
+    def test_copyright_script_is_public_without_checking_session(self):
+        with patch('app.member') as member, patch('app.catalogue') as catalogue:
+            status, headers, body = self.request('/copyright.js')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Content-Type'], 'application/javascript; charset=utf-8')
+        self.assertEqual(int(headers['Content-Length']), len(body))
+        self.assertNotIn('Set-Cookie', headers)
+        self.assertEqual(body, Path(app.__file__).with_name('copyright.js').read_bytes())
+        member.assert_not_called()
+        catalogue.assert_not_called()
+
     def test_initial_page_does_not_read_or_embed_image(self):
         with patch('app.member', return_value=True), patch('app.catalogue', return_value=ROWS),              patch('app.poster_batch') as batch:
             status, _, body = self.request('/', self.session, 'q=Film&page=2')
