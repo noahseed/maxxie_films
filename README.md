@@ -25,3 +25,16 @@ Vérification locale (sans Telegram ni base active) :
 python -m pip install 'psycopg[binary]>=3.2,<4'
 python -m unittest discover -s tests -v
 ```
+
+## Configuration du catalogue
+
+Le service web ne charge pas le fichier d'environnement complet du bot.
+L'installation crée son fichier dédié, lisible par root uniquement, avec le
+jeton Telegram, l'identifiant du canal et la clé de session web. Elle
+préserve une clé de session existante. Après rotation du jeton ou changement
+de canal, synchroniser puis redémarrer uniquement le service web :
+
+```sh
+sudo python3 /opt/maxxie-films-web/configure-web-env.py
+sudo systemctl restart maxxie-films-web
+```

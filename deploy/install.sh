@@ -15,12 +15,11 @@ install -m 644 space-background.webp /opt/maxxie-films-web/
 install -m 644 sitemap.xml robots.txt /opt/maxxie-films-web/
 install -m 644 deploy/sync-posters.sh /opt/maxxie-films-web/
 install -m 644 deploy/maxxie-films-posters.{service,timer} /etc/systemd/system/
+install -m 700 deploy/configure-web-env.py /opt/maxxie-films-web/configure-web-env.py
+python3 /opt/maxxie-films-web/configure-web-env.py
 install -m 644 deploy/maxxie-films-web.service /etc/systemd/system/
 runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d maxxie_films < deploy/catalogue.sql
 runuser -u maxxie_web -- psql -XAt -d maxxie_films -c 'SELECT count(*) FROM public.web_catalogue'
-if [[ ! -s /etc/maxxie-films-web.env ]]; then
-    (umask 077; printf "WEB_SESSION_KEY=%s\n" "$(openssl rand -hex 32)" > /etc/maxxie-films-web.env)
-fi
 systemctl daemon-reload
 systemctl start maxxie-films-posters.service
 systemctl enable --now maxxie-films-posters.timer

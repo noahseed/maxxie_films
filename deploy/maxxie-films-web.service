@@ -4,7 +4,6 @@ After=postgresql.service
 
 [Service]
 User=maxxie_web
-EnvironmentFile=/etc/maxxie-films-bot.env
 EnvironmentFile=/etc/maxxie-films-web.env
 WorkingDirectory=/opt/maxxie-films-web
 ExecStart=/usr/bin/gunicorn --bind 127.0.0.1:8096 --workers 2 app:application
