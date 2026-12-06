@@ -22,6 +22,10 @@ import psycopg
 HOST = 'https://maxxiefilms.rondeau-cameira.fr'
 FIELDS = {'id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'}
 COOKIE_FLAGS = '; Path=/; Secure; HttpOnly; SameSite=Lax'
+POSTER_DIRECTORY = Path('/var/cache/maxxie-films-web')
+POSTER_NAME = re.compile(r'[0-9]+-[a-f0-9]{16}\.jpg')
+POSTER_LIMIT = 1024 * 1024
+
 
 
 def signature(value):
@@ -80,6 +84,63 @@ FOOTER = """<footer style="text-align:center;padding:1.5rem 1rem">
 
 
 
+def poster_batch(rows):
+    posters = {}
+    for _, _, _, filename in rows[:24]:
+        if not filename or not POSTER_NAME.fullmatch(filename) or filename in posters:
+            continue
+        try:
+            with (POSTER_DIRECTORY / filename).open('rb') as image:
+                data = image.read(POSTER_LIMIT + 1)
+        except OSError:
+            continue
+        if data.startswith(b"\xff\xd8") and len(data) <= POSTER_LIMIT:
+            posters[filename] = base64.b64encode(data).decode('ascii')
+    return posters
+
+
+POSTERS_SCRIPT = """
+<script>
+(() => {
+    const catalogue = document.querySelector('[data-poster-batch]');
+    if (!catalogue) return;
+    let pending;
+    const fetchPosters = () => pending ||= fetch(catalogue.dataset.posterBatch, {
+        credentials: 'same-origin'
+    }).then(response => {
+        if (!response.ok) throw new Error('Affiches indisponibles');
+        return response.json();
+    });
+    const load = async placeholder => {
+        try {
+            const posters = await fetchPosters();
+            const jpeg = posters[placeholder.dataset.poster];
+            if (typeof jpeg !== 'string') return;
+            const image = new Image(500, 750);
+            image.alt = '';
+            image.decoding = 'async';
+            image.onload = () => placeholder.replaceWith(image);
+            image.src = 'data:image/jpeg;base64,' + jpeg;
+        } catch { /* Conserver le texte de remplacement. */ }
+    };
+    const placeholders = catalogue.querySelectorAll('[data-poster]');
+    if (!('IntersectionObserver' in window)) {
+        placeholders.forEach(load);
+        return;
+    }
+    const observer = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            observer.unobserve(entry.target);
+            load(entry.target);
+        });
+    }, {rootMargin: '200px'});
+    placeholders.forEach(placeholder => observer.observe(placeholder));
+})();
+</script>
+"""
+
+
 def render(query, page, rows):
     def link(number, label):
         url = '?' + urlencode({'q': query, 'page': number})
@@ -87,19 +148,20 @@ def render(query, page, rows):
 
     cards = []
     for title, channel, message, poster in rows[:24]:
-        artwork = '<span class="missing">Affiche indisponible</span>'
-        if poster and re.fullmatch(r'[0-9]+-[a-f0-9]{16}\.jpg', poster):
-            try:
-                image = (Path('/var/cache/maxxie-films-web') / poster).read_bytes()
-            except OSError:
-                pass
-            else:
-                encoded = base64.b64encode(image).decode('ascii')
-                artwork = f'<img src="data:image/jpeg;base64,{encoded}" alt="" width="500" height="750">'
+        poster_attribute = (
+            f' data-poster="{html.escape(poster)}"' if poster and POSTER_NAME.fullmatch(poster) else ''
+        )
+        artwork = f'<span class="missing"{poster_attribute}>Affiche indisponible</span>'
         cards.append(f'<li><a href="https://t.me/c/{str(channel)[4:]}/{message}">'
                      f'{artwork}<span class="title">{html.escape(title)}</span></a></li>')
     items = ''.join(cards)
-    results = f'<ul>{items}</ul>' if items else '<p>Aucun film trouvé.</p>'
+    batch_url = html.escape('/affiches?' + urlencode({'q': query, 'page': page}))
+    has_posters = any(poster and POSTER_NAME.fullmatch(poster) for _, _, _, poster in rows[:24])
+    results = (
+        f'<ul data-poster-batch="{batch_url}">{items}</ul>' if has_posters else
+        f'<ul>{items}</ul>' if items else '<p>Aucun film trouvé.</p>'
+    )
+    poster_script = POSTERS_SCRIPT if has_posters else ''
     nav = (link(page - 1, '← Précédent') if page > 1 else '')
     if len(rows) > 24 and page < 1000:
         nav += link(page + 1, 'Suivant →')
@@ -125,7 +187,7 @@ li img,.missing{{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fi
 <p>Sélectionnez un film pour ouvrir sa publication dans Telegram.</p>
 <form method="get"><label for="q">Titre du film</label>
 <input id="q" name="q" value="{html.escape(query)}" maxlength="120" placeholder="Ex. Matrix">
-<button>Rechercher</button></form>{results}<nav aria-label="Pagination">{nav}</nav></main>{FOOTER}</html>"""
+<button>Rechercher</button></form>{results}<nav aria-label="Pagination">{nav}</nav></main>{FOOTER}{poster_script}</html>"""
 
 
 class Request:
@@ -135,10 +197,13 @@ class Request:
         self.path = environ['PATH_INFO']
         self.query = environ['QUERY_STRING']
 
-    def reply(self, status, body='', cookies=(), location=None, indexable=False):
+    def reply(self, status, body='', cookies=(), location=None, indexable=False,
+              content_type='text/html; charset=utf-8', cache_control=None):
         body = body.encode('utf-8')
-        headers = [('Content-Type', 'text/html; charset=utf-8'),
+        headers = [('Content-Type', content_type),
                    ('Content-Length', str(len(body)))]
+        if cache_control:
+            headers.append(('Cache-Control', cache_control))
         if indexable:
             headers.append(('X-Maxxie-Indexable', 'yes'))
         headers.extend(('Set-Cookie', cookie + COOKIE_FLAGS) for cookie in cookies)
@@ -194,8 +259,9 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
     def do_GET(self):
         if self.path == '/auth/telegram':
             return self.callback(self.query)
-        if self.path != '/':
+        if self.path not in ('/', '/affiches'):
             return self.reply(404)
+        is_poster_batch = self.path == '/affiches'
         try:
             user, expiry, mac = self.cookie('__Host-tg_session').split('.')
             if not mac.isascii() or not hmac.compare_digest(signature(f'{user}.{expiry}'), mac):
@@ -204,6 +270,8 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
                 raise ValueError
             user = int(user)
         except ValueError:
+            if is_poster_batch:
+                return self.reply(401, cache_control='private, no-store')
             return self.login_page()
         try:
             allowed = member(user)
@@ -221,7 +289,12 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
         except ValueError:
             return self.reply(400)
         try:
-            body = render(query, page, catalogue(query, page))
+            rows = catalogue(query, page)
+            if is_poster_batch:
+                return self.reply(200, json.dumps(poster_batch(rows)),
+                                  content_type='application/json; charset=utf-8',
+                                  cache_control='private, no-store')
+            body = render(query, page, rows)
         except psycopg.Error:
             logging.error('Catalogue PostgreSQL indisponible')
             return self.reply(503, 'Catalogue temporairement indisponible')
