@@ -78,9 +78,9 @@ body::before {
 
 FOOTER = """<footer style="text-align:center;padding:1.5rem 1rem">
 <a href="https://www.rondeau-cameira.fr" target="_blank" rel="noopener noreferrer" style="color:#ffbe83">
-© <span id="copyright-year"></span> Sébastien Rondeau Cameira</a>
+© <span data-copyright-year>2026</span> Sébastien Rondeau Cameira</a>
 </footer>
-<script>document.getElementById('copyright-year').textContent = new Date().getFullYear();</script>"""
+<script src="/copyright.js" defer></script>"""
 
 
 
@@ -257,6 +257,9 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
             return self.reply(403)
 
     def do_GET(self):
+        if self.path == '/copyright.js':
+            script = Path(__file__).with_name('copyright.js').read_text(encoding='utf-8')
+            return self.reply(200, script, content_type='application/javascript; charset=utf-8')
         if self.path == '/auth/telegram':
             return self.callback(self.query)
         if self.path not in ('/', '/affiches'):
