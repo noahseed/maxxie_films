@@ -1,3 +1,4 @@
+from html.parser import HTMLParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -11,6 +12,16 @@ import app
 POSTER = '12-0123456789abcdef.jpg'
 ROWS = [('Titre <Film>', -1001, 12, POSTER)]
 JPEG = b'\xff\xd8' + b'x' * 20000
+
+
+class DocumentTags(HTMLParser):
+    def __init__(self, body):
+        super().__init__()
+        self.tags = []
+        self.feed(body.decode('utf-8'))
+
+    def handle_starttag(self, tag, attributes):
+        self.tags.append((tag, dict(attributes)))
 
 
 class CatalogueWebTest(unittest.TestCase):
@@ -61,6 +72,48 @@ class CatalogueWebTest(unittest.TestCase):
         self.assertEqual(body, Path(app.__file__).with_name('copyright.js').read_bytes())
         member.assert_not_called()
         catalogue.assert_not_called()
+
+    def test_pages_use_only_external_styles_and_scripts(self):
+        with patch('app.member', return_value=True), patch('app.catalogue', return_value=ROWS):
+            _, login_headers, login = self.request('/')
+            _, _, catalogue = self.request('/', self.session, 'q=%22%3Cx%3E')
+        self.assertIn('X-Maxxie-Indexable', login_headers)
+        self.assertIn('Secure', login_headers['Set-Cookie'])
+        for body in (login, catalogue):
+            tags = DocumentTags(body).tags
+            self.assertIn(('html', {'lang': 'fr', 'class': 'login-page' if body == login else 'catalogue-page'}), tags)
+            self.assertIn(('link', {'rel': 'stylesheet', 'href': '/styles.css'}), tags)
+            self.assertFalse(any(tag == 'style' or 'style' in attrs for tag, attrs in tags))
+            self.assertFalse(any(tag == 'script' and not attrs.get('src') for tag, attrs in tags))
+            self.assertIn(b'  <head>\n', body)
+            self.assertIn(b'    <main>\n', body)
+        login_tags = DocumentTags(login).tags
+        self.assertTrue(any(tag == 'script' and attrs.get('data-telegram-login') == 'maxxie_films_bot'
+                            for tag, attrs in login_tags))
+        state = login_headers['Set-Cookie'].split('=', 1)[1].split(';', 1)[0]
+        self.assertIn((app.HOST + '/auth/telegram?state=' + state).encode(), login)
+        self.assertIn(b'value="&quot;&lt;x&gt;"', catalogue)
+        self.assertIn(b'<script src="/posters.js" defer></script>', catalogue)
+        self.assertNotIn(b'/posters.js', login)
+
+    def test_catalogue_without_posters_does_not_request_js(self):
+        with patch('app.member', return_value=True), patch('app.catalogue', return_value=[]):
+            status, _, catalogue = self.request('/', self.session)
+        self.assertEqual(status, 200)
+        self.assertIn('Aucun film trouvé.'.encode(), catalogue)
+        self.assertNotIn(b'/posters.js', catalogue)
+
+    def test_stylesheet_and_poster_js_are_public_and_allowlisted(self):
+        for path, mime in (('/styles.css', 'text/css'), ('/posters.js', 'application/javascript')):
+            with self.subTest(path=path), patch('app.member') as member:
+                status, headers, body = self.request(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers['Content-Type'], mime + '; charset=utf-8')
+                self.assertEqual(int(headers['Content-Length']), len(body))
+                self.assertEqual(body, Path(app.__file__).with_name(path[1:]).read_bytes())
+                self.assertNotIn('Set-Cookie', headers)
+                member.assert_not_called()
+        self.assertEqual(self.request('/templates/catalogue.html')[0], 404)
 
     def test_initial_page_does_not_read_or_embed_image(self):
         with patch('app.member', return_value=True), patch('app.catalogue', return_value=ROWS),              patch('app.poster_batch') as batch:
