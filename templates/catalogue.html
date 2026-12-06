@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr" class="catalogue-page">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Maxxie Films — Catalogue</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/copyright.js" defer></script>
+$poster_script  </head>
+  <body>
+    <main>
+      <form class="logout-form" method="post" action="/logout">
+        <button>Se déconnecter</button>
+      </form>
+      <small>CATALOGUE PRIVÉ</small>
+      <h1>Maxxie Films</h1>
+      <p>Sélectionnez un film pour ouvrir sa publication dans Telegram.</p>
+      <form method="get">
+        <label for="q">Titre du film</label>
+        <input id="q" name="q" value="$query" maxlength="120" placeholder="Ex. Matrix">
+        <button>Rechercher</button>
+      </form>
+$results
+      <nav aria-label="Pagination">
+$pagination
+      </nav>
+    </main>
+$footer
+  </body>
+</html>

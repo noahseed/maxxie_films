@@ -9,7 +9,10 @@ if ! command -v /usr/bin/gunicorn >/dev/null; then
 fi
 getent passwd maxxie_web >/dev/null || useradd --system --shell /usr/sbin/nologin maxxie_web
 install -d /opt/maxxie-films-web /var/www/maxxie-films-acme
-install -m 644 copyright.js app.py /opt/maxxie-films-web/
+install -d /opt/maxxie-films-web/templates
+install -m 644 templates/{catalogue,footer,login}.html /opt/maxxie-films-web/templates/
+install -m 644 copyright.js posters.js styles.css /opt/maxxie-films-web/
+install -m 644 app.py /opt/maxxie-films-web/app.py
 install -m 644 favicon.ico /opt/maxxie-films-web/favicon.ico
 install -m 644 space-background.webp /opt/maxxie-films-web/
 install -m 644 sitemap.xml robots.txt /opt/maxxie-films-web/

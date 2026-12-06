@@ -14,6 +14,7 @@ from urllib.request import urlopen
 import logging
 import unicodedata
 from http import HTTPStatus
+from string import Template
 from urllib.parse import parse_qs, urlencode
 
 import psycopg
@@ -25,7 +26,21 @@ COOKIE_FLAGS = '; Path=/; Secure; HttpOnly; SameSite=Lax'
 POSTER_DIRECTORY = Path('/var/cache/maxxie-films-web')
 POSTER_NAME = re.compile(r'[0-9]+-[a-f0-9]{16}\.jpg')
 POSTER_LIMIT = 1024 * 1024
+APP_DIRECTORY = Path(__file__).resolve().parent
+ASSETS = {
+    '/copyright.js': ('copyright.js', 'application/javascript; charset=utf-8'),
+    '/posters.js': ('posters.js', 'application/javascript; charset=utf-8'),
+    '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
+}
 
+
+def load_template(name):
+    return Template((APP_DIRECTORY / 'templates' / name).read_text(encoding='utf-8'))
+
+
+FOOTER = (APP_DIRECTORY / 'templates' / 'footer.html').read_text(encoding='utf-8').rstrip()
+LOGIN_TEMPLATE = load_template('login.html')
+CATALOGUE_TEMPLATE = load_template('catalogue.html')
 
 
 def signature(value):
@@ -66,24 +81,6 @@ def catalogue(query, page):
         """, (normalized, normalized, (page - 1) * 24)).fetchall()
 
 
-PAGE_BACKGROUND = """<style>
-body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: url('/space-background.webp') center / cover no-repeat;
-}
-</style>"""
-
-FOOTER = """<footer style="text-align:center;padding:1.5rem 1rem">
-<a href="https://www.rondeau-cameira.fr" target="_blank" rel="noopener noreferrer" style="color:#ffbe83">
-© <span data-copyright-year>2026</span> Sébastien Rondeau Cameira</a>
-</footer>
-<script src="/copyright.js" defer></script>"""
-
-
-
 def poster_batch(rows):
     posters = {}
     for _, _, _, filename in rows[:24]:
@@ -99,95 +96,50 @@ def poster_batch(rows):
     return posters
 
 
-POSTERS_SCRIPT = """
-<script>
-(() => {
-    const catalogue = document.querySelector('[data-poster-batch]');
-    if (!catalogue) return;
-    let pending;
-    const fetchPosters = () => pending ||= fetch(catalogue.dataset.posterBatch, {
-        credentials: 'same-origin'
-    }).then(response => {
-        if (!response.ok) throw new Error('Affiches indisponibles');
-        return response.json();
-    });
-    const load = async placeholder => {
-        try {
-            const posters = await fetchPosters();
-            const jpeg = posters[placeholder.dataset.poster];
-            if (typeof jpeg !== 'string') return;
-            const image = new Image(500, 750);
-            image.alt = '';
-            image.decoding = 'async';
-            image.onload = () => placeholder.replaceWith(image);
-            image.src = 'data:image/jpeg;base64,' + jpeg;
-        } catch { /* Conserver le texte de remplacement. */ }
-    };
-    const placeholders = catalogue.querySelectorAll('[data-poster]');
-    if (!('IntersectionObserver' in window)) {
-        placeholders.forEach(load);
-        return;
-    }
-    const observer = new IntersectionObserver(entries => {
-        entries.forEach(entry => {
-            if (!entry.isIntersecting) return;
-            observer.unobserve(entry.target);
-            load(entry.target);
-        });
-    }, {rootMargin: '200px'});
-    placeholders.forEach(placeholder => observer.observe(placeholder));
-})();
-</script>
-"""
-
-
 def render(query, page, rows):
     def link(number, label):
         url = '?' + urlencode({'q': query, 'page': number})
-        return f'<a href="{html.escape(url)}">{label}</a>'
+        return f'        <a href="{html.escape(url)}">{label}</a>'
 
     cards = []
     for title, channel, message, poster in rows[:24]:
         poster_attribute = (
             f' data-poster="{html.escape(poster)}"' if poster and POSTER_NAME.fullmatch(poster) else ''
         )
-        artwork = f'<span class="missing"{poster_attribute}>Affiche indisponible</span>'
-        cards.append(f'<li><a href="https://t.me/c/{str(channel)[4:]}/{message}">'
-                     f'{artwork}<span class="title">{html.escape(title)}</span></a></li>')
-    items = ''.join(cards)
-    batch_url = html.escape('/affiches?' + urlencode({'q': query, 'page': page}))
+        cards.append(
+            f'        <li>\n'
+            f'          <a href="https://t.me/c/{str(channel)[4:]}/{message}">\n'
+            f'            <span class="missing"{poster_attribute}>Affiche indisponible</span>\n'
+            f'            <span class="title">{html.escape(title)}</span>\n'
+            f'          </a>\n'
+            f'        </li>'
+        )
+
     has_posters = any(poster and POSTER_NAME.fullmatch(poster) for _, _, _, poster in rows[:24])
-    results = (
-        f'<ul data-poster-batch="{batch_url}">{items}</ul>' if has_posters else
-        f'<ul>{items}</ul>' if items else '<p>Aucun film trouvé.</p>'
-    )
-    poster_script = POSTERS_SCRIPT if has_posters else ''
-    nav = (link(page - 1, '← Précédent') if page > 1 else '')
+    results = '      <p>Aucun film trouvé.</p>'
+    if cards:
+        batch_attribute = ''
+        if has_posters:
+            batch_url = html.escape('/affiches?' + urlencode({'q': query, 'page': page}))
+            batch_attribute = f' data-poster-batch="{batch_url}"'
+        results = (
+            f'      <ul{batch_attribute}>\n'
+            + '\n'.join(cards)
+            + '\n      </ul>'
+        )
+
+    nav = []
+    if page > 1:
+        nav.append(link(page - 1, '← Précédent'))
     if len(rows) > 24 and page < 1000:
-        nav += link(page + 1, 'Suivant →')
-    return f"""<!doctype html><html lang="fr"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Maxxie Films — Catalogue</title>
-<link rel="icon" href="/favicon.ico">
-{PAGE_BACKGROUND}
-<style>
-*{{box-sizing:border-box}}body{{isolation:isolate;margin:0;background:#15151b;color:#f8f4ed;font:1rem system-ui}}
-main{{max-width:56rem;margin:auto;padding:4rem 1.25rem}}h1{{font-size:clamp(3rem,10vw,6rem);margin:0;line-height:1}}
-small,a{{color:#ffbe83}}p,label{{color:#dad3cb}}form{{margin:2rem 0}}label{{display:block;margin-bottom:.5rem}}
-input,button{{font:inherit;padding:.75rem;border-radius:.5rem;border:1px solid #65606a}}
-input{{width:min(100%,26rem);background:#22222a;color:white;margin-bottom:.5rem}}button{{background:#ffbe83;color:#171219;cursor:pointer}}
-ul{{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.6rem}}
-li{{background:#22222a;border-radius:.5rem;overflow:hidden;overflow-wrap:anywhere}}
-li a{{display:block;height:100%;color:inherit;text-decoration:none}}li a:hover .title{{color:#ffbe83}}
-li a:focus-visible{{outline:3px solid #ffbe83;outline-offset:-3px}}
-li img,.missing{{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;background:#292832}}
-.missing{{display:grid;place-items:center}}.title{{display:block;padding:1rem}}nav{{display:flex;gap:1rem;margin-top:1.5rem}}
-</style>
-<main><form method="post" action="/logout" style="margin:0 0 1rem"><button>Se déconnecter</button></form><small>CATALOGUE PRIVÉ</small><h1>Maxxie Films</h1>
-<p>Sélectionnez un film pour ouvrir sa publication dans Telegram.</p>
-<form method="get"><label for="q">Titre du film</label>
-<input id="q" name="q" value="{html.escape(query)}" maxlength="120" placeholder="Ex. Matrix">
-<button>Rechercher</button></form>{results}<nav aria-label="Pagination">{nav}</nav></main>{FOOTER}{poster_script}</html>"""
+        nav.append(link(page + 1, 'Suivant →'))
+    return CATALOGUE_TEMPLATE.substitute(
+        query=html.escape(query),
+        results=results,
+        pagination='\n'.join(nav),
+        poster_script='    <script src="/posters.js" defer></script>\n' if has_posters else '',
+        footer=FOOTER,
+    )
 
 
 class Request:
@@ -221,15 +173,10 @@ class Request:
 
     def login_page(self):
         state = secrets.token_urlsafe(32)
-        return self.reply(200, f"""<!doctype html><html lang="fr"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Maxxie Films</title>
-<link rel="icon" href="/favicon.ico">
-{PAGE_BACKGROUND}
-<style>body{{isolation:isolate;background:#15151b;color:#f8f4ed;font:1rem system-ui;margin:0}}main{{max-width:36rem;margin:12vh auto;padding:1.5rem}}h1{{font-size:3rem}}</style>
-<main><h1>Maxxie Films</h1><p>Connectez-vous avec Telegram pour ouvrir le catalogue réservé aux membres du canal.</p>
-<script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="maxxie_films_bot"
-data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
-</main>{FOOTER}</html>""", (f'__Host-tg_state={state}; Max-Age=300',), indexable=self.path == '/' and not self.query)
+        callback_url = f'{HOST}/auth/telegram?state={state}'
+        body = LOGIN_TEMPLATE.substitute(callback_url=html.escape(callback_url), footer=FOOTER)
+        return self.reply(200, body, (f'__Host-tg_state={state}; Max-Age=300',),
+                          indexable=self.path == '/' and not self.query)
 
     def callback(self, query):
         try:
@@ -257,9 +204,10 @@ data-size="large" data-auth-url="{HOST}/auth/telegram?state={state}"></script>
             return self.reply(403)
 
     def do_GET(self):
-        if self.path == '/copyright.js':
-            script = Path(__file__).with_name('copyright.js').read_text(encoding='utf-8')
-            return self.reply(200, script, content_type='application/javascript; charset=utf-8')
+        if self.path in ASSETS:
+            filename, content_type = ASSETS[self.path]
+            asset = (APP_DIRECTORY / filename).read_text(encoding='utf-8')
+            return self.reply(200, asset, content_type=content_type)
         if self.path == '/auth/telegram':
             return self.callback(self.query)
         if self.path not in ('/', '/affiches'):

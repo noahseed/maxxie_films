@@ -1,0 +1,159 @@
+body {
+    isolation: isolate;
+    background: #15151b;
+    color: #f8f4ed;
+    font: 1rem system-ui;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: url('/space-background.webp') center / cover no-repeat;
+}
+
+.site-footer {
+    text-align: center;
+    padding: 1.5rem 1rem;
+}
+
+.site-footer a {
+    color: #ffbe83;
+}
+
+.login-page body {
+    margin: 0;
+}
+
+.login-page main {
+    max-width: 36rem;
+    margin: 12vh auto;
+    padding: 1.5rem;
+}
+
+.login-page h1 {
+    font-size: 3rem;
+}
+
+.catalogue-page,
+.catalogue-page * {
+    box-sizing: border-box;
+}
+
+.catalogue-page body {
+    margin: 0;
+}
+
+.catalogue-page main {
+    max-width: 56rem;
+    margin: auto;
+    padding: 4rem 1.25rem;
+}
+
+.catalogue-page h1 {
+    font-size: clamp(3rem, 10vw, 6rem);
+    margin: 0;
+    line-height: 1;
+}
+
+.catalogue-page small,
+.catalogue-page a {
+    color: #ffbe83;
+}
+
+.catalogue-page p,
+.catalogue-page label {
+    color: #dad3cb;
+}
+
+.catalogue-page form {
+    margin: 2rem 0;
+}
+
+.catalogue-page .logout-form {
+    margin: 0 0 1rem;
+}
+
+.catalogue-page label {
+    display: block;
+    margin-bottom: .5rem;
+}
+
+.catalogue-page input,
+.catalogue-page button {
+    font: inherit;
+    padding: .75rem;
+    border-radius: .5rem;
+    border: 1px solid #65606a;
+}
+
+.catalogue-page input {
+    width: min(100%, 26rem);
+    background: #22222a;
+    color: white;
+    margin-bottom: .5rem;
+}
+
+.catalogue-page button {
+    background: #ffbe83;
+    color: #171219;
+    cursor: pointer;
+}
+
+.catalogue-page ul {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: .6rem;
+}
+
+.catalogue-page li {
+    background: #22222a;
+    border-radius: .5rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.catalogue-page li a {
+    display: block;
+    height: 100%;
+    color: inherit;
+    text-decoration: none;
+}
+
+.catalogue-page li a:hover .title {
+    color: #ffbe83;
+}
+
+.catalogue-page li a:focus-visible {
+    outline: 3px solid #ffbe83;
+    outline-offset: -3px;
+}
+
+.catalogue-page li img,
+.catalogue-page .missing {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 3;
+    object-fit: contain;
+    background: #292832;
+}
+
+.catalogue-page .missing {
+    display: grid;
+    place-items: center;
+}
+
+.catalogue-page .title {
+    display: block;
+    padding: 1rem;
+}
+
+.catalogue-page nav {
+    display: flex;
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
